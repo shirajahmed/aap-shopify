@@ -1,0 +1,29 @@
+# Base Dockerfile for NestJS backends
+FROM node:20-alpine AS base
+RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
+
+FROM base AS deps
+ARG APP_ID
+WORKDIR /app
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/ ./packages/
+COPY apps/${APP_ID}/backend/package.json ./apps/${APP_ID}/backend/
+RUN pnpm install --frozen-lockfile
+
+FROM base AS builder
+ARG APP_ID
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/packages ./packages
+COPY . .
+RUN pnpm --filter @aap/${APP_ID}-backend build
+
+FROM base AS runner
+ARG APP_ID
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/apps/${APP_ID}/backend/dist ./dist
+COPY --from=builder /app/node_modules ./node_modules
+
+EXPOSE 3100
+CMD ["node", "dist/main.js"]

@@ -1,0 +1,59 @@
+// Prisma schema for image-alt-text-ai-app
+// Free-tier: use DATABASE_URL=file:./dev.db (SQLite) locally
+// Production: Neon free tier (PostgreSQL) — set DATABASE_URL in Vercel env vars
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  // Switch provider to "postgresql" for Neon in production
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Shopify session storage (required by @shopify/shopify-api)
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String    @default("")
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+
+  @@index([shop])
+}
+
+// Tracks which products have had alt text generated
+model AltTextJob {
+  id          String   @id @default(cuid())
+  shop        String
+  productId   String   // Shopify GID e.g. gid://shopify/Product/123
+  imageId     String   // Shopify GID e.g. gid://shopify/ProductImage/456
+  imageUrl    String
+  generatedAlt String?
+  status      String   @default("pending") // pending | done | failed
+  error       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([shop])
+  @@index([shop, status])
+}
+
+// Simple usage counter per shop (for free-tier limit enforcement)
+model UsageCounter {
+  shop        String   @id
+  monthKey    String   // "2026-05"
+  count       Int      @default(0)
+  updatedAt   DateTime @updatedAt
+}

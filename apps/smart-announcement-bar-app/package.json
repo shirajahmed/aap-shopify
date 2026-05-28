@@ -1,0 +1,13 @@
+{
+  "name": "@aap/smart-announcement-bar-app",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Dynamic Announcement Bars",
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test"
+  }
+}

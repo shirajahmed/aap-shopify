@@ -1,0 +1,325 @@
+// ─── Prisma Schema — AAP Shopify Ecosystem ────────────────────────────────────
+// Shared base schema. App-specific models are in each app's own prisma folder.
+// Run: pnpm --filter @aap/database db:generate
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Merchants ────────────────────────────────────────────────────────────────
+
+model Merchant {
+  id            String   @id @default(cuid())
+  shopDomain    String   @unique
+  email         String
+  name          String
+  shopifyPlan   String   @default("basic")
+  currency      String   @default("USD")
+  timezone      String   @default("UTC")
+  country       String?
+  isActive      Boolean  @default(true)
+  installedAt   DateTime @default(now())
+  uninstalledAt DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions      ShopifySession[]
+  installations AppInstallation[]
+  subscriptions Subscription[]
+  webhookLogs   WebhookLog[]
+  auditLogs     AuditLog[]
+  aiUsage       AiUsageRecord[]
+  notifications Notification[]
+
+  @@index([shopDomain])
+  @@index([isActive])
+  @@map("merchants")
+}
+
+// ─── Shopify Sessions ─────────────────────────────────────────────────────────
+// Stores both online (per-user) and offline (per-shop) sessions.
+// Required by @shopify/shopify-api session storage.
+
+model ShopifySession {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String?
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean   @default(false)
+  emailVerified Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  merchant      Merchant? @relation(fields: [shop], references: [shopDomain])
+
+  @@index([shop])
+  @@index([isOnline])
+  @@map("shopify_sessions")
+}
+
+// ─── App Installations ────────────────────────────────────────────────────────
+
+model AppInstallation {
+  id          String    @id @default(cuid())
+  merchantId  String
+  appId       String    // e.g. "cod-verification-app"
+  accessToken String
+  scope       String
+  isActive    Boolean   @default(true)
+  installedAt DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  merchant    Merchant  @relation(fields: [merchantId], references: [id])
+
+  @@unique([merchantId, appId])
+  @@index([appId])
+  @@index([isActive])
+  @@map("app_installations")
+}
+
+// ─── Plans ────────────────────────────────────────────────────────────────────
+
+model Plan {
+  id            String   @id @default(cuid())
+  appId         String
+  name          String
+  displayName   String
+  amount        Decimal  @db.Decimal(10, 2)
+  currencyCode  String   @default("USD")
+  interval      String   @default("EVERY_30_DAYS")
+  trialDays     Int      @default(0)
+  isActive      Boolean  @default(true)
+  features      Json     @default("[]")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+  @@unique([appId, name])
+  @@index([appId])
+  @@map("plans")
+}
+
+// ─── Subscriptions ────────────────────────────────────────────────────────────
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  merchantId           String
+  appId                String
+  planId               String
+  shopifyChargeId      String             @unique
+  status               SubscriptionStatus @default(PENDING)
+  currentPeriodStart   DateTime
+  currentPeriodEnd     DateTime
+  trialEndsAt          DateTime?
+  cancelledAt          DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  merchant             Merchant           @relation(fields: [merchantId], references: [id])
+  plan                 Plan               @relation(fields: [planId], references: [id])
+  billingHistory       BillingHistory[]
+
+  @@index([merchantId, appId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  DECLINED
+  EXPIRED
+  FROZEN
+  CANCELLED
+}
+
+// ─── Billing History ──────────────────────────────────────────────────────────
+
+model BillingHistory {
+  id             String      @id @default(cuid())
+  subscriptionId String
+  amount         Decimal     @db.Decimal(10, 2)
+  currencyCode   String
+  description    String
+  billedAt       DateTime    @default(now())
+
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id])
+
+  @@index([subscriptionId])
+  @@map("billing_history")
+}
+
+// ─── Webhook Logs ─────────────────────────────────────────────────────────────
+
+model WebhookLog {
+  id                  String        @id @default(cuid())
+  merchantId          String
+  appId               String
+  topic               String
+  shopifyDeliveryId   String?       @unique
+  status              WebhookStatus @default(PENDING)
+  attempts            Int           @default(0)
+  maxAttempts         Int           @default(5)
+  lastAttemptAt       DateTime?
+  nextRetryAt         DateTime?
+  processedAt         DateTime?
+  errorMessage        String?
+  payload             Json
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  merchant            Merchant      @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId, appId])
+  @@index([status])
+  @@index([nextRetryAt])
+  @@map("webhook_logs")
+}
+
+enum WebhookStatus {
+  PENDING
+  PROCESSING
+  SUCCESS
+  FAILED
+  RETRYING
+  DEAD_LETTER
+}
+
+// ─── Jobs ─────────────────────────────────────────────────────────────────────
+
+model Job {
+  id          String    @id @default(cuid())
+  merchantId  String
+  appId       String
+  queue       String
+  name        String
+  payload     Json
+  status      JobStatus @default(PENDING)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(3)
+  scheduledAt DateTime  @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+  failedAt    DateTime?
+  error       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([merchantId, appId])
+  @@index([queue, status])
+  @@index([scheduledAt])
+  @@map("jobs")
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+// ─── Audit Logs ───────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  merchantId String
+  appId      String
+  action     String
+  actor      String
+  resource   String
+  resourceId String
+  before     Json?
+  after      Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  merchant   Merchant @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId, appId])
+  @@index([resource, resourceId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ─── AI Usage Records ─────────────────────────────────────────────────────────
+
+model AiUsageRecord {
+  id               String   @id @default(cuid())
+  merchantId       String
+  appId            String
+  model            String
+  feature          String
+  promptTokens     Int
+  completionTokens Int
+  totalTokens      Int
+  costUsd          Decimal  @db.Decimal(10, 6)
+  createdAt        DateTime @default(now())
+
+  merchant         Merchant @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId, appId])
+  @@index([createdAt])
+  @@map("ai_usage_records")
+}
+
+// ─── Notifications ────────────────────────────────────────────────────────────
+
+model Notification {
+  id         String             @id @default(cuid())
+  merchantId String
+  appId      String
+  type       String
+  title      String
+  body       String
+  status     NotificationStatus @default(UNREAD)
+  metadata   Json?
+  readAt     DateTime?
+  createdAt  DateTime           @default(now())
+
+  merchant   Merchant           @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId, appId, status])
+  @@map("notifications")
+}
+
+enum NotificationStatus {
+  UNREAD
+  READ
+  DISMISSED
+}
+
+// ─── API Usage Logs ───────────────────────────────────────────────────────────
+
+model ApiUsageLog {
+  id           String   @id @default(cuid())
+  merchantId   String
+  appId        String
+  endpoint     String
+  method       String
+  statusCode   Int
+  durationMs   Int
+  requestSize  Int?
+  responseSize Int?
+  createdAt    DateTime @default(now())
+
+  @@index([merchantId, appId])
+  @@index([createdAt])
+  @@map("api_usage_logs")
+}

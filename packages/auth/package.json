@@ -1,0 +1,26 @@
+{
+  "name": "@aap/auth",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Shared auth utilities — JWT, session token verification, Shopify OAuth helpers",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "import": "./dist/index.js", "require": "./dist/index.cjs" } },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts",
+    "dev": "tsup src/index.ts --format esm,cjs --dts --watch",
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "jose": "^5.9.6",
+    "@aap/logger": "workspace:*",
+    "@aap/shared-types": "workspace:*",
+    "@aap/shared-utils": "workspace:*"
+  },
+  "devDependencies": {
+    "@aap/typescript-config": "workspace:*",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.3"
+  }
+}
